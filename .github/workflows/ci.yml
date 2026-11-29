@@ -5,9 +5,16 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Nothing here changes when Hermes does, so a Hermes change that breaks a fact the plugin relies on
+  # should fail CI within a week instead of waiting for the next commit or surfacing in use.
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays 06:00 UTC
+  workflow_dispatch:
 
 jobs:
   test:
+    # The weekly and on-demand runs exist to catch drift in Hermes, which only the `hermes` job can see.
+    if: github.event_name != 'schedule'
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
     strategy:

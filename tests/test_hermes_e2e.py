@@ -5,14 +5,18 @@ through Hermes' hook dispatch, so hook kwargs, the worker-thread/contextvar mode
 and config lookup are the real ones.
 """
 
+import ast
+import importlib.util
 import json
 import os
 import shutil
 import sqlite3
+import string
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -407,9 +411,243 @@ def test_background_gateway_modes_match_hermes_on_every_platform(plugin):
 
     plugins_mod.discover_plugins(force=True)
     names = {e.name for e in platform_registry.all_entries()}
-    assert {"weixin", "telegram", "feishu"} <= names
-    for name in names:
+    assert names, "Hermes registered no platforms"
+    # weixin, feishu and the other low/minimal-tier platforms are official platform plugins outside this
+    # checkout, so the governed platform and one display-tier default are checked by name as well.
+    for name in names | {"weixin", "feishu"}:
         for mode in plugin.preflight._BACKGROUND_MODES:
             cfg = {"delegation": {"gateway_mode": mode}}
             assert not gateway_delegation_inline(cfg, name, interim_enabled=False), (name, mode)
         assert gateway_delegation_inline({}, name, interim_enabled=False), name
+
+
+# ------------------------------------------------------------------------------ Hermes facts from AGENTS.md
+# One check per fact in AGENTS.md's "Hermes facts the code relies on" list that no other test pins. When one
+# fails, re-check the fact against the Hermes source and AGENTS.md before changing either.
+
+_HOOK_ARGUMENT_FACTS = {
+    "pre_llm_call": ("agent.turn_context", {
+        "session_id", "task_id", "turn_id", "user_message", "conversation_history", "is_first_turn", "model",
+        "platform", "parent_session_id", "sender_id"}),
+    "pre_api_request": ("agent.turn_api_request", {
+        "session_id", "turn_id", "platform", "request_messages", "conversation_history"}),
+    "subagent_start": ("tools.delegate_tool", {
+        "parent_session_id", "parent_turn_id", "parent_subagent_id", "child_session_id", "child_subagent_id",
+        "child_role", "child_goal"}),
+    "subagent_stop": ("tools.delegate_tool_results", {
+        "parent_session_id", "parent_turn_id", "child_session_id", "child_role", "child_summary",
+        "child_status", "tool_call_history", "duration_ms"}),
+    "on_session_end": ("agent.turn_finalizer", {
+        "session_id", "task_id", "turn_id", "completed", "failed", "interrupted", "turn_exit_reason", "model",
+        "platform"}),
+}
+
+
+def _hermes_module_file(module_name):
+    spec = importlib.util.find_spec(module_name)
+    assert spec and spec.origin, f"Hermes module {module_name} is gone; the facts it fires need re-checking"
+    return Path(spec.origin)
+
+
+def _hook_kwargs(module_name, hook_name):
+    """The keyword names Hermes passes at the literal ``invoke_hook('<hook_name>', ...)`` call in *module_name*."""
+    tree = ast.parse(_hermes_module_file(module_name).read_text(encoding="utf-8"))
+    return {kw.arg for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == hook_name
+            for kw in node.keywords if kw.arg}
+
+
+def _called_with(module_name, function_name):
+    """The keyword names used at call sites of *function_name* in *module_name*."""
+    tree = ast.parse(_hermes_module_file(module_name).read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if called == function_name:
+                names |= {kw.arg for kw in node.keywords if kw.arg}
+    return names
+
+
+def test_the_hooks_and_middleware_the_plugin_declares_exist_in_hermes(hermes):
+    """plugin.yaml names what the plugin registers (tests/test_manifest.py keeps that exact); Hermes must know them."""
+    from hermes_cli.middleware import VALID_MIDDLEWARE
+    from hermes_cli.plugins import VALID_HOOKS
+
+    with open(os.path.join(PLUGIN_DIR, "plugin.yaml"), encoding="utf-8") as fh:
+        manifest = yaml.safe_load(fh)
+    unknown = sorted(set(manifest["provides_hooks"]) - VALID_HOOKS)
+    assert not unknown, f"hooks Hermes no longer fires: {unknown}"
+    unknown = sorted(set(manifest["provides_middleware"]) - VALID_MIDDLEWARE)
+    assert not unknown, f"middleware kinds Hermes no longer runs: {unknown}"
+
+
+def test_hook_arguments_still_match_the_facts_in_agents_md(hermes):
+    """Every hook argument AGENTS.md lists is still one Hermes passes. A renamed kwarg fails here."""
+    absent = {hook: sorted(expected - _hook_kwargs(module, hook))
+              for hook, (module, expected) in _HOOK_ARGUMENT_FACTS.items()}
+    assert not {h: a for h, a in absent.items() if a}, f"hook arguments gone from Hermes: {absent}"
+
+    # /new names both ends: the new session as session_id, the ended one as old_session_id. Hermes builds
+    # the payload in the /new handler and forwards it to the bounded, off-loop hook call.
+    assert {"session_id", "old_session_id"} <= _called_with(
+        "gateway.slash_commands_session", "_reset_session_off_loop"), "on_session_reset no longer names the old id"
+
+
+def test_tool_auxiliary_and_human_input_hook_fields_still_match_the_facts(hermes, monkeypatch):
+    from agent.auxiliary_hooks import _parent_turn_identity
+    from model_tools import _CallIds
+    from tools.human_input_hooks import human_input_request
+
+    # The tool hooks carry these ids and no platform: the platform comes from pre_llm_call.
+    ids = set(_CallIds().hook_kwargs())
+    assert {"task_id", "session_id", "tool_call_id", "turn_id", "api_request_id"} <= ids, sorted(ids)
+    assert "platform" not in ids, "the tool hooks now carry a platform; AGENTS.md says they do not"
+
+    # pre/post_auxiliary_call carry the parent turn's identity, platform included.
+    assert {"session_id", "task_id", "turn_id", "platform"} <= set(_parent_turn_identity())
+
+    # on_human_input_request carries the chat's identity, a redacted prompt and no turn_id.
+    seen = {}
+
+    def recorder(**kw):
+        seen.update(kw)
+
+    hooks = hermes._hooks.setdefault("on_human_input_request", [])
+    hooks.append(recorder)
+    try:
+        monkeypatch.setenv("HERMES_SESSION_ID", SESSION)
+        monkeypatch.setenv("HERMES_SESSION_PLATFORM", "weixin")
+        with human_input_request("approval", prompt="systemctl restart nginx") as human:
+            human.outcome = "once"
+    finally:
+        hooks.remove(recorder)
+    assert {"kind", "request_id", "session_id", "platform", "prompt"} <= set(seen), sorted(seen)
+    assert "turn_id" not in seen, "on_human_input_request now carries a turn_id"
+
+    # Session facts are contextvars the gateway binds per turn; get_session_env reads them by name.
+    from gateway.session_context import get_session_env, reset_session_vars, set_session_vars
+
+    reset_session_vars()
+    set_session_vars(platform="weixin", session_id="s-ctx", session_key="agent:default:weixin:chat",
+                     cron_session="cron_job_run")
+    try:
+        assert get_session_env("HERMES_SESSION_ID") == "s-ctx"
+        assert get_session_env("HERMES_SESSION_PLATFORM") == "weixin"
+        assert get_session_env("HERMES_SESSION_KEY") == "agent:default:weixin:chat"
+        assert get_session_env("HERMES_CRON_SESSION") == "cron_job_run"
+    finally:
+        reset_session_vars()
+
+
+def test_a_call_the_plugin_refuses_gets_the_documented_result_from_hermes(hermes):
+    """A pre_tool_call refusal: the result is {"error": ...}, then one post_tool_call with status
+    "blocked" and error_type "plugin_block" (workers.py keys on both), and no transform_tool_result."""
+    from model_tools import handle_function_call
+
+    posts, transforms = [], []
+
+    def post_recorder(**kw):
+        posts.append(kw)
+
+    def transform_recorder(**kw):
+        transforms.append(kw)
+
+    post_hooks = hermes._hooks.setdefault("post_tool_call", [])
+    transform_hooks = hermes._hooks.setdefault("transform_tool_result", [])
+    post_hooks.append(post_recorder)
+    transform_hooks.append(transform_recorder)
+    try:
+        _start_turn()
+        result = handle_function_call("process_manage", {"action": "wait"}, task_id="main", session_id=SESSION,
+                                      turn_id="t1", tool_call_id="call-refused", api_request_id="req-refused")
+    finally:
+        post_hooks.remove(post_recorder)
+        transform_hooks.remove(transform_recorder)
+
+    assert json.loads(result).get("error"), result
+    assert len(posts) == 1, posts
+    post = posts[0]
+    assert post["status"] == "blocked" and post["error_type"] == "plugin_block" and post["error_message"], post
+    assert {"tool_name", "args", "result", "duration_ms", "status", "error_type", "error_message", "task_id",
+            "session_id", "tool_call_id", "turn_id", "api_request_id"} <= set(post), sorted(post)
+    assert "platform" not in post, "post_tool_call now carries a platform"
+    assert transforms == [], "Hermes ran transform_tool_result for a blocked call"
+
+
+def test_refusals_still_read_as_BLOCKED(hermes):
+    """A worker tells a refused call from anything else by its message: every refusal starts with BLOCKED."""
+    from agent.shell_hooks import _DEFAULT_BLOCK_MESSAGE
+    from tools.approval import _COMMAND_GATE
+    from tools.terminal_tool import _error_json
+
+    for field in ("notify_failed", "gateway_refused", "transport_denied", "cli_timeout", "cli_denied"):
+        template = getattr(_COMMAND_GATE, field)
+        filled = template.format(**{name: "" for _, name, _, _ in string.Formatter().parse(template) if name})
+        assert filled.startswith("BLOCKED"), f"approval.{field} no longer starts with BLOCKED: {filled[:60]}"
+
+    denied = json.loads(_error_json(_COMMAND_GATE.cli_denied.format(breaker=""), status="blocked"))
+    assert denied["status"] == "blocked" and denied["output"] == "" and denied["exit_code"] == -1, denied
+    assert denied["error"].startswith("BLOCKED"), denied["error"][:60]
+    assert _DEFAULT_BLOCK_MESSAGE == "Blocked by shell hook."
+
+
+def test_delegation_and_tool_facts_still_hold(hermes):
+    """The tool names, actions and delegation limits the briefing and the workers' checks rely on."""
+    import model_tools  # noqa: F401  (registers Hermes' built-in tools)
+    from tools.delegate_tool import _LIVE_CONTROL_PARAMS
+    from tools.delegate_tool_results import _TOOL_INPUT_TARGET_KEYS
+    from tools.delegate_tool_toolsets import DELEGATE_BLOCKED_TOOLS
+    from tools.registry import registry
+
+    def params(tool):
+        entry = registry.get_entry(tool)
+        assert entry is not None, f"{tool} is no longer registered"
+        schema = entry.schema.get("function", entry.schema)
+        return schema["parameters"]["properties"]
+
+    # Where a write lands: the target keys Hermes keeps in tool_call_history.targets.
+    assert {"path", "file_path", "target_path", "destination_path", "new_path", "dst"} <= _TOOL_INPUT_TARGET_KEYS
+    # A subagent cannot reach these, so a briefing is the only way to reach memory or the user.
+    assert {"clarify", "memory", "send_message", "cronjob_manage"} <= DELEGATE_BLOCKED_TOOLS
+    # Live control of a running subagent.
+    assert {"subagent_id", "message"} <= _LIVE_CONTROL_PARAMS
+
+    delegate = params("delegate_task")
+    assert {"spawn", "list", "steer", "stop"} <= set(delegate["action"]["enum"])
+    assert {"subagent_id", "message", "tasks"} <= set(delegate)
+    assert {"wait", "list", "poll", "log", "kill"} <= set(params("process_manage")["action"]["enum"])
+
+
+def test_plugin_context_and_cron_surfaces_still_exist(hermes, monkeypatch):
+    """The ctx methods the plugin registers with, and the two ways it recognises a cron run."""
+    import inspect
+
+    from cron.execution_identity import current_cron_execution
+    from hermes_cli.plugin_isolation import HOST_PROCESS_ENV
+    from hermes_cli.plugins_context import PluginContext
+
+    secretary = _plugin_module(hermes, "secretary")
+    for method, expected in (
+            ("get_config", {"key", "default"}),
+            ("register_hook", {"hook_name", "callback"}),
+            ("register_middleware", {"kind", "callback"}),
+            ("register_system_prompt_section", {"content", "position", "max_chars"}),
+            ("register_cli_command", {"name", "help", "setup_fn", "handler_fn", "description"}),
+            ("dispatch_tool", {"tool_name", "args"}),
+            ("current_cron_execution", set())):
+        fn = getattr(PluginContext, method, None)
+        assert fn is not None, f"ctx.{method} is gone"
+        absent = expected - set(inspect.signature(fn).parameters)
+        assert not absent, f"ctx.{method} no longer takes {sorted(absent)}"
+
+    assert callable(current_cron_execution)
+    # In the plugin host the plugin gets its own copy of tools.interrupt and no session contextvars, so the
+    # environment flag Hermes sets is the only signal; the plugin reads the same name.
+    assert HOST_PROCESS_ENV == secretary._HOST_PROCESS_ENV == "HERMES_PLUGIN_HOST_PROCESS"
+    monkeypatch.setenv(HOST_PROCESS_ENV, "1")
+    assert secretary.in_plugin_host()
+    monkeypatch.delenv(HOST_PROCESS_ENV)
+    assert not secretary.in_plugin_host()
