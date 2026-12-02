@@ -1,18 +1,20 @@
-<h1 align="center"><img alt="Hermes Super Agent" src="assets/banner_zh.png"></h1>
+<p align="center"><img alt="Hermes Super Agent" src="assets/banner_zh.png"></p>
 
 <p align="center">
 <a href="https://github.com/JerryLiu369/hermes-super-agent/releases"><img alt="Release" src="https://img.shields.io/github/v/release/JerryLiu369/hermes-super-agent?style=flat-square&labelColor=17171B&color=C98516&label=release"></a>
 <a href="https://github.com/JerryLiu369/hermes-super-agent/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/JerryLiu369/hermes-super-agent/ci.yml?style=flat-square&labelColor=17171B&label=CI"></a>
-<a href="https://hermes-agent.nousresearch.com/docs/plugins/super-agent"><img alt="Hermes plugin" src="https://img.shields.io/badge/Hermes-plugin-2F5DA8?style=flat-square&labelColor=17171B"></a>
+<a href="https://hermes-agent.nousresearch.com/marketplace/super-agent"><img alt="Hermes plugin" src="https://img.shields.io/badge/Hermes-plugin-2F5DA8?style=flat-square&labelColor=17171B"></a>
 <a href="https://www.python.org/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-2F5DA8?style=flat-square&labelColor=17171B"></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2E7D4F?style=flat-square&labelColor=17171B"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
-[Hermes Agent](https://hermes-agent.nousresearch.com) 的插件，把聊天里的一个助手变成一支小团队：**助手**像一位靠谱的秘书，把耗时的慢活交给后台的**子代理**去跑，自己随时在线响应；每件活做完，结果都会先核实、确实转达给你，并记入账本留档。
+# Hermes Super Agent
 
-插件专为在聊天软件里使用 Hermes 而写。它完全由普通 Python 代码运行，自己不调用任何模型，也从不直接往聊天窗口发消息；你看到的每一句回复，依然都出自助手。
+**Hermes Super Agent（`super-agent`）** 是 [Hermes Agent](https://hermes-agent.nousresearch.com/marketplace/super-agent) 的插件，把聊天里的一个助手变成一支小团队：**助手**像一位靠谱的秘书，把耗时的慢活交给后台的**子代理**去跑，自己随时在线响应；每件活做完，结果都会先核实、确实转达给你，并记入账本留档。
+
+插件专为在聊天软件里使用 Hermes 而写。它以纯 Python 钩子与 `tool_execution` 中间件直接运行在 Hermes 自身进程内——零额外模型调用、零外部守护进程或看门狗（watchdog），采用正向平台白名单（`governed_platforms`，默认 `["weixin"]`），并维护本地 SQLite 任务账本（`ledger.db`）。它从不直接往聊天窗口发消息；你看到的每一句回复，依然都出自助手。
 
 ![左边是聊天：助手把跑测试的活交给子代理，期间照常回答别的问题，最后汇报核实过的结果。右边是插件给子代理任务附上的背景材料，以及子代理交卷时助手收到的说明。](assets/demo_zh.gif)
 
@@ -187,8 +189,11 @@ plugins:
 
 ## 常见问题
 
-**会多花 token 吗？**
-插件自己不调用任何模型，只是在助手上下文和子代理背景材料里附上几段简短说明。为了补上被你打断的汇报而唤醒助手时，相当于助手多跑一轮简短回复，开销和你自己多发一条消息差不多。
+**它会发起额外的 LLM 调用、多花 token，或运行外部守护进程吗？**
+插件自己零 LLM 调用，也不运行任何外部守护进程或看门狗（watchdog）；所有逻辑都作为确定性的纯 Python 钩子和 `tool_execution` 中间件在 Hermes 自身进程内执行，只在助手上下文和子代理背景材料里附上几段简短说明。为了补上被你打断的汇报而唤醒助手时，相当于助手多跑一轮简短回复，开销和你自己多发一条消息差不多。
+
+**如何安装和更新？**
+安装执行 `hermes plugins install JerryLiu369/hermes-super-agent/super-agent`，启用执行 `hermes plugins enable super-agent`，然后重启网关。后续升级直接运行 `hermes plugins update super-agent` 并重启网关即可。
 
 **会影响定时任务、命令行（CLI）或其他聊天平台吗？**
 不会。只有列在 `governed_platforms` 里的平台及其派出的子代理受插件管理，定时任务和其他平台完全按原样运行。

@@ -1,18 +1,20 @@
-<h1 align="center"><img alt="Hermes Super Agent" src="assets/banner.png"></h1>
+<p align="center"><img alt="Hermes Super Agent" src="assets/banner.png"></p>
 
 <p align="center">
 <a href="https://github.com/JerryLiu369/hermes-super-agent/releases"><img alt="Release" src="https://img.shields.io/github/v/release/JerryLiu369/hermes-super-agent?style=flat-square&labelColor=17171B&color=C98516&label=release"></a>
 <a href="https://github.com/JerryLiu369/hermes-super-agent/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/JerryLiu369/hermes-super-agent/ci.yml?style=flat-square&labelColor=17171B&label=CI"></a>
-<a href="https://hermes-agent.nousresearch.com/docs/plugins/super-agent"><img alt="Hermes plugin" src="https://img.shields.io/badge/Hermes-plugin-2F5DA8?style=flat-square&labelColor=17171B"></a>
+<a href="https://hermes-agent.nousresearch.com/marketplace/super-agent"><img alt="Hermes plugin" src="https://img.shields.io/badge/Hermes-plugin-2F5DA8?style=flat-square&labelColor=17171B"></a>
 <a href="https://www.python.org/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-2F5DA8?style=flat-square&labelColor=17171B"></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2E7D4F?style=flat-square&labelColor=17171B"></a>
 </p>
 
 <p align="center">English · <a href="README_zh.md">简体中文</a></p>
 
-A plugin for [Hermes Agent](https://hermes-agent.nousresearch.com) that turns one chat assistant into a small team, like a good secretary with workers behind it: the **main agent** stays reachable in the chat while **subagents** handle the slow work in the background, and every delegated job ends with a result that is verified, delivered to you, and recorded.
+# Hermes Super Agent
 
-Built for talking to Hermes from a messaging app, the plugin runs as plain Python code. It makes no model calls of its own and never writes directly into your chat; every message you read still comes from the main agent.
+**Hermes Super Agent (`super-agent`)** is a plugin for [Hermes Agent](https://hermes-agent.nousresearch.com/marketplace/super-agent) that turns one chat assistant into a small team, like a secretary with background workers: the **main agent** stays reachable in the chat while **subagents** handle slow work in the background, and every delegated job ends with a result that is verified, delivered to you, and recorded.
+
+Built for talking to Hermes from a messaging app, the plugin runs as pure Python hooks and `tool_execution` middleware inside Hermes's own process — with zero extra LLM calls, zero external daemon or watchdog process, a positive platform allowlist (`governed_platforms`, default `["weixin"]`), and a local SQLite task ledger (`ledger.db`). It never writes directly into your chat; every message you read still comes from the main agent.
 
 ![Left, a chat in which the assistant hands a test run to a subagent, answers another question meanwhile, then reports the checked result. Right, the briefing attached to the subagent's task and the note the main agent receives when the subagent finishes.](assets/demo.gif)
 
@@ -183,8 +185,11 @@ Every setting can also be overridden with an environment variable named `SUPER_A
 
 ## FAQ
 
-**Does the plugin cost extra tokens?**
-It makes no model calls of its own; it only attaches compact notes to the main agent's context and to subagent briefings. Waking the main agent to finish a report you interrupted runs one extra turn, which costs roughly the same as sending one more chat message.
+**Does the plugin make extra LLM calls, cost extra tokens, or run an external daemon?**
+It makes zero LLM calls of its own and runs no external daemon or watchdog process; everything executes as deterministic Python hooks and `tool_execution` middleware inside Hermes's own process, attaching compact notes to the main agent's context and to subagent briefings. Waking the main agent to finish a report you interrupted runs one extra turn, which costs roughly the same as sending one more chat message.
+
+**How do I install and update it?**
+Install with `hermes plugins install JerryLiu369/hermes-super-agent/super-agent`, enable with `hermes plugins enable super-agent`, and restart the gateway. To update an existing installation later, run `hermes plugins update super-agent` and restart the gateway.
 
 **Will it change how cron jobs, the CLI, or other chat platforms behave?**
 No. Only platforms listed in `governed_platforms` (and the subagents spawned from them) are governed. Cron jobs, CLI sessions, and unlisted platforms run untouched.
