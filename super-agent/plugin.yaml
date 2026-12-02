@@ -1,5 +1,5 @@
 name: super-agent
-version: "0.2.5"
+version: "0.2.6"
 description: "Runs the Hermes chat agent like a secretary with background workers inside Hermes's own process (zero extra LLM calls, zero external daemon): keeps governed chat turns responsive (60s reminder, 120s edit/execute pause, 30s terminal auto-detach), gates (120-char min) and briefs every subagent, stops subagents that repeat identical results (warn 3rd, stop 5th), brings open decisions (`needs_decision`) back to the main agent, asks the user after 2 failed subagents, records reportless exits as `no_report`, tracks background results until delivered, and persists every delegated task in a local SQLite ledger across gateway restarts (`hermes super-agent status`). Positive allowlist via `governed_platforms` (default `[\"weixin\"]`)."
 author: Jerry Liu
 license: MIT

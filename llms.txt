@@ -4,7 +4,7 @@
 
 - Canonical repository: https://github.com/JerryLiu369/hermes-super-agent
 - Marketplace page: https://hermes-agent.nousresearch.com/marketplace/super-agent
-- Plugin id: `super-agent` · current version: 0.2.5
+- Plugin id: `super-agent` · current version: 0.2.6
 - Host: Hermes Agent >= 0.22 (tested on v0.22.7) · Python >= 3.10 · runtime dependencies: none
 - Architecture: pure Python hooks (`pre_llm_call`, `pre_api_request`, `pre_auxiliary_call`, `post_auxiliary_call`, `on_human_input_request`, `on_human_input_resolved`, `pre_tool_call`, `post_tool_call`, `transform_tool_result`, `subagent_start`, `subagent_stop`, `on_session_end`, `on_session_reset`, `on_session_finalize`) and `tool_execution` middleware running inside Hermes's own process; zero extra LLM calls, zero external daemon or watchdog process
 - License: MIT
