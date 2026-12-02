@@ -194,8 +194,21 @@ Install with `hermes plugins install JerryLiu369/hermes-super-agent/super-agent`
 **Will it change how cron jobs, the CLI, or other chat platforms behave?**
 No. Only platforms listed in `governed_platforms` (and the subagents spawned from them) are governed. Cron jobs, CLI sessions, and unlisted platforms run untouched.
 
+**What does "Super Agent" mean here, and what did this plugin take from it?**
+The name comes from the DeepSeek Harness team's 2026-10-31 essay *Exploring Super-Agent Design* ([Chinese original](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg) · [English translation](https://ghost.p2lab.com/exploring-super-agent-design/)). In that framing, "super" is a coordination layer above subagents — not a smarter model. This plugin implements only the in-process chat-governance subset of the essay's five modules and leaves infrastructure concerns to Hermes or out of scope:
+
+| Essay module | What this plugin implements | Left to Hermes / Non-goals |
+|---|---|---|
+| Router / Worker dual-layer | The main agent acts as Router: turn budget (60 s reminder, 120 s edit/execute pause in `secretary.py`), 30 s terminal auto-detach, and `delegate_task` gating/briefing (`handoff.py`) | Does not spawn a separate Router process or profile |
+| Event-driven | Reacts only to in-chat lifecycle events (turn start, tool result, subagent stop, unreported result) | External event ingress (webhooks, cron) stays with Hermes |
+| Async multi-channel | Subagents run in the background while chat stays responsive; interrupted reports trigger tool-result reminders or a queued wake (`reports.py`) | No cross-channel task identity (each session is governed independently) |
+| Compute / State / Execution separation | Local SQLite task ledger (`ledger.py`) persists tasks, notes, and unreported flags across gateway restarts | No remote compute/storage separation or BYOM |
+| External Watchdog | Cumulative repeat guard stops looping subagents (`workers.py`); gateway restart recovery marks interrupted tasks `lost` (`reports.py`) | Process-level stall detection and `delegation.auto_resume` stay with Hermes |
+
+**Non-goals:** zero model calls of its own, never posts directly to user chat, and no external event ingress, cross-channel task identity, compute/storage separation, or multi-instance coordination.
+
 **Can I use it alongside hermes-muse?**
-Yes, though the two may get in each other's way a little. They focus on different things. [hermes-muse](https://github.com/xiaohei-info/hermes-muse) is about being proactive: event-driven reminders and scheduled scans of what to follow up on. Hermes Super Agent takes the super-agent route: better dispatch of work to subagents, and results that are checked and reach you.
+Yes, though the two may get in each other's way a little. They focus on different things. [hermes-muse](https://github.com/xiaohei-info/hermes-muse) is about being proactive: event-driven reminders and scheduled scans of what to follow up on. Hermes Super Agent focuses on delegation and delivery: better dispatch of work to subagents, and results that are checked and reach you.
 
 **Does it replace Hermes' command approvals or loop guard?**
 No. Both continue working as usual. When Hermes' approval blocks a subagent command, the plugin simply instructs the subagent not to look for a workaround and to bring the question back to the main agent.

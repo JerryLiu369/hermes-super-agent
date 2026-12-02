@@ -277,8 +277,21 @@ No. Only platforms listed in `governed_platforms` (default `["weixin"]`) and the
 **Which chat platforms run subagents in the background, and which make the chat wait?**
 With `delegation.gateway_mode: background`, which the plugin asks for, every platform runs subagents in the background; the startup host check reports any other value once. With Hermes' default `auto`, a platform whose interim messages are off runs them inside the turn, so the chat waits: by default weixin, wecom, dingtalk, signal, whatsapp_cloud, bluebubbles, photon, email, sms and mattermost. Telegram, Discord, Feishu, Slack, Matrix, WhatsApp and the rest run them in the background. Only weixin is used day to day; the rest were checked against Hermes' defaults.
 
+**What does "Super Agent" mean here, and what did this plugin take from it?**
+The name comes from the DeepSeek Harness team's 2026-10-31 essay *Exploring Super-Agent Design* ([Chinese original](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg) · [English translation](https://ghost.p2lab.com/exploring-super-agent-design/)). "Super" refers to a coordination layer above subagents, not a smarter model. This plugin implements only the in-process chat-governance subset of the essay's five modules and leaves host infrastructure to Hermes or out of scope:
+
+| Essay module | What this plugin implements | Left to Hermes / Non-goals |
+|---|---|---|
+| Router / Worker dual-layer | Main agent acts as Router: turn budget (`60 s` reminder, `120 s` edit/execute pause in `secretary.py`), `30 s` terminal auto-detach, and `delegate_task` gating/briefing (`handoff.py`) | Does not spawn a separate Router process or profile |
+| Event-driven | Reacts only to in-chat lifecycle events (turn start, tool result, subagent stop, unreported result) | External event ingress (webhooks, cron) stays with Hermes |
+| Async multi-channel | Subagents run in the background while chat stays responsive; interrupted reports trigger tool-result reminders or a queued `inject_message` wake (`reports.py`) | No cross-channel task identity |
+| Compute / State / Execution separation | Local SQLite task ledger (`ledger.py`) persists tasks, notes, and unreported flags across gateway restarts | No remote compute/storage separation or BYOM |
+| External Watchdog | Cumulative repeat guard stops looping subagents (`workers.py`); gateway restart recovery marks interrupted tasks `lost` (`reports.py`) | Process-level stall detection and `delegation.auto_resume` stay with Hermes |
+
+Non-goals: zero model calls of its own, never posts directly to user chat, and no external event ingress, cross-channel task identity, compute/storage separation, or multi-instance coordination.
+
 **Can it be used alongside hermes-muse?**
-Yes, though the two may get in each other's way a little. They focus on different things: [hermes-muse](https://github.com/xiaohei-info/hermes-muse) is about being proactive, with event-driven reminders and scheduled scans of what to follow up on; Hermes Super Agent takes the super-agent route, improving how work is dispatched to subagents and making sure results are checked and reach the user.
+Yes, though the two may get in each other's way a little. They focus on different things: [hermes-muse](https://github.com/xiaohei-info/hermes-muse) is about being proactive, with event-driven reminders and scheduled scans of what to follow up on; Hermes Super Agent focuses on delegation and delivery, improving how work is dispatched to subagents and making sure results are checked and reach the user.
 
 **How do I stop the main agent from re-dispatching a failing plan again and again?**
 Once 2 subagents of a chat have ended without finishing since the user's last message, the next `delegate_task` is returned once with what they ran into, and the main agent is told to tell the user and let them decide. The user's next message resets the count; set `failed_task_limit` to change the number or `0` to turn it off.

@@ -198,8 +198,21 @@ plugins:
 **会影响定时任务、命令行（CLI）或其他聊天平台吗？**
 不会。只有列在 `governed_platforms` 里的平台及其派出的子代理受插件管理，定时任务和其他平台完全按原样运行。
 
+**这里的“Super Agent”是什么意思？插件实现了其中的哪些部分？**
+名字来自 DeepSeek Harness 团队 2026-10-31 的文章《Super-agent 设计探索》（[中文原文](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg) · [英文译文](https://ghost.p2lab.com/exploring-super-agent-design/)）。文中的“super”指的是在干活的子代理之上再放一层调度层，而不是“更聪明的模型”。本插件只实现其中适用于单聊治理的那一部分，其余基础设施交给 Hermes 或明确不做：
+
+| 文章模块 | 本插件的做法 | 交给 Hermes / 非目标 |
+|---|---|---|
+| Router / Worker 双层 | 主代理本身就是 Router：回合时间预算（60 秒提醒，120 秒暂停改文件和跑命令，`secretary.py`）、终端 30 秒转后台、派活把关与背景材料（`handoff.py`） | 不另起独立的 Router 进程或 profile |
+| 事件驱动 | 只对聊天内事件反应（轮次开始、工具返回、子代理结束、结果未汇报） | 外部事件入口（webhook、cron）由 Hermes 负责 |
+| 异步多信道 | 子代理后台运行、聊天随时可接话；汇报被打断时通过工具结果或唤醒补报（`reports.py`） | 不做跨渠道任务身份（各会话独立管理） |
+| 计算 / 状态 / 执行分离 | 本地 SQLite 账本（`ledger.db`，`ledger.py`）跨网关重启保存任务、待发提示与未送达标记 | 不做存算分离或 BYOM |
+| 外部 Watchdog | 子代理原地打转时累计计数叫停（`workers.py`）；网关重启后标出丢失任务（`reports.py`） | 进程级停滞检测与 `delegation.auto_resume` 由 Hermes 负责 |
+
+**非目标：** 自己不调用模型、不直接往用户聊天发消息，也不做外部事件入口、跨渠道任务身份、存算分离或多实例协同。
+
 **能和 hermes-muse 一起用吗？**
-可以，不过两者同时装可能会有一点冲突。它们的侧重点不一样：[hermes-muse](https://github.com/xiaohei-info/hermes-muse) 重在“主动”，比如事件驱动的提醒、定时扫描该跟进的事项；Hermes Super Agent 走的是超级代理路线，重在把活派得更好，让结果经过核对、最终送到你手里。
+可以，不过两者同时装可能会有一点冲突。它们的侧重点不一样：[hermes-muse](https://github.com/xiaohei-info/hermes-muse) 重在“主动”，比如事件驱动的提醒、定时扫描该跟进的事项；Hermes Super Agent 则聚焦于任务派发与结果闭环：把活派得更好，让结果经过核对、最终送到你手里。
 
 **它会取代 Hermes 自带的命令审批或循环检测吗？**
 不会，这两项机制照常工作。当 Hermes 的审批拦下子代理的命令时，插件只是及时提醒子代理不要绕路硬试，而是把问题带回来交给助手处理。

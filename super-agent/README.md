@@ -1,6 +1,6 @@
 # Hermes Super Agent
 
-Runs your Hermes chat like a good secretary with a team of workers. The **main agent** stays reachable in the chat while **subagents** do the slow work in the background, and every delegated job ends with a result that is checked, reported to you and recorded. Plain Python: no model calls of its own, and it never writes into your chat.
+Runs your Hermes chat like a secretary with background workers. The **main agent** stays reachable in the chat while **subagents** do the slow work in the background, and every delegated job ends with a result that is checked, reported to you and recorded. Pure Python hooks and `tool_execution` middleware inside Hermes's own process: zero extra model calls, zero external daemon, and it never writes directly into your chat.
 
 ![Left, a chat in which the assistant hands a test run to a subagent, answers another question meanwhile, then reports the checked result. Right, the briefing attached to the subagent's task and the note the main agent receives when the subagent finishes.](../assets/demo.gif)
 
