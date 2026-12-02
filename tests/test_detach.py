@@ -28,7 +28,7 @@ class _Timer:
 def interrupt():
     _Timer.made = []
     mod = MagicMock()
-    with patch.dict(sys.modules, {"tools": MagicMock(), "tools.interrupt": mod}), patch("threading.Timer", _Timer):
+    with patch.dict(sys.modules, {"tools": MagicMock(), "tools.context": mod, "tools.interrupt": mod}), patch("threading.Timer", _Timer):
         yield mod
 
 
@@ -105,7 +105,7 @@ def test_detach_off_and_logged_once_when_hermes_moves_the_yield_calls(plugin, ma
     ctx = make_ctx()
     start_turn(plugin)
     _Timer.made = []
-    with patch.dict(sys.modules, {"tools.interrupt": None}), patch("threading.Timer", _Timer):
+    with patch.dict(sys.modules, {"tools.context": None, "tools.interrupt": None}), patch("threading.Timer", _Timer):
         assert _run(ctx) == '{"output": "done"}'
         _run(ctx)
         assert plugin.secretary.detach_available() is False

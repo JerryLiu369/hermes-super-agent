@@ -131,7 +131,7 @@ def test_background_detach_with_real_wait_loop(hermes):
     _start_turn()
     yielded = {}
 
-    def yield_handler(proc, output_so_far):
+    def yield_handler(proc, output_so_far, held_back=""):
         yielded["output"] = output_so_far
         return {"yielded_session_id": "proc_e2e", "output": output_so_far, "pid": proc.pid}
 
@@ -154,7 +154,10 @@ def test_background_detach_with_real_wait_loop(hermes):
         proc.wait()
     assert result.get("yielded_session_id") == "proc_e2e"
     assert time.monotonic() - started < 6, "yield should fire after ~1s, not wait for the process"
-    from tools.interrupt import consume_yield
+    try:
+        from tools.context import consume_yield
+    except ImportError:
+        from tools.interrupt import consume_yield
     assert not consume_yield(threading.get_ident()), "no yield may stay pending for the next command"
 
 
@@ -357,7 +360,10 @@ def test_a_rotating_compaction_keeps_the_turn_and_the_result_follows_the_chat(he
     from hermes_cli.config import DEFAULT_CONFIG
     from persistence_assembly import open_persistence, profile_scope
     from run_agent import AIAgent
-    from tools.delegate_tool_results import _fire_subagent_stop_hooks
+    try:
+        from agent.subagents.results import _fire_subagent_stop_hooks
+    except ImportError:
+        from tools.delegate_tool_results import _fire_subagent_stop_hooks
 
     assert DEFAULT_CONFIG["compression"]["in_place"] is True
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -431,10 +437,10 @@ _HOOK_ARGUMENT_FACTS = {
         "platform", "parent_session_id", "sender_id"}),
     "pre_api_request": ("agent.turn_api_request", {
         "session_id", "turn_id", "platform", "request_messages", "conversation_history"}),
-    "subagent_start": ("tools.delegate_tool", {
+    "subagent_start": (("agent.subagents.spawn", "tools.delegate_tool"), {
         "parent_session_id", "parent_turn_id", "parent_subagent_id", "child_session_id", "child_subagent_id",
         "child_role", "child_goal"}),
-    "subagent_stop": ("tools.delegate_tool_results", {
+    "subagent_stop": (("agent.subagents.results", "tools.delegate_tool_results"), {
         "parent_session_id", "parent_turn_id", "child_session_id", "child_role", "child_summary",
         "child_status", "tool_call_history", "duration_ms"}),
     "on_session_end": ("agent.turn_finalizer", {
@@ -443,10 +449,17 @@ _HOOK_ARGUMENT_FACTS = {
 }
 
 
-def _hermes_module_file(module_name):
-    spec = importlib.util.find_spec(module_name)
-    assert spec and spec.origin, f"Hermes module {module_name} is gone; the facts it fires need re-checking"
-    return Path(spec.origin)
+def _hermes_module_file(module_names):
+    if isinstance(module_names, str):
+        module_names = (module_names,)
+    for module_name in module_names:
+        try:
+            spec = importlib.util.find_spec(module_name)
+        except ModuleNotFoundError:
+            spec = None
+        if spec and spec.origin:
+            return Path(spec.origin)
+    raise AssertionError(f"Hermes module {' / '.join(module_names)} is gone; the facts it fires need re-checking")
 
 
 def _hook_kwargs(module_name, hook_name):
@@ -597,9 +610,18 @@ def test_refusals_still_read_as_BLOCKED(hermes):
 def test_delegation_and_tool_facts_still_hold(hermes):
     """The tool names, actions and delegation limits the briefing and the workers' checks rely on."""
     import model_tools  # noqa: F401  (registers Hermes' built-in tools)
-    from tools.delegate_tool import _LIVE_CONTROL_PARAMS
-    from tools.delegate_tool_results import _TOOL_INPUT_TARGET_KEYS
-    from tools.delegate_tool_toolsets import DELEGATE_BLOCKED_TOOLS
+    try:
+        from tools.delegate_task_tool import _LIVE_CONTROL_PARAMS
+    except ImportError:
+        from tools.delegate_tool import _LIVE_CONTROL_PARAMS
+    try:
+        from agent.subagents.results import _TOOL_INPUT_TARGET_KEYS
+    except ImportError:
+        from tools.delegate_tool_results import _TOOL_INPUT_TARGET_KEYS
+    try:
+        from agent.subagents.toolsets import DELEGATE_BLOCKED_TOOLS
+    except ImportError:
+        from tools.delegate_tool_toolsets import DELEGATE_BLOCKED_TOOLS
     from tools.registry import registry
 
     def params(tool):

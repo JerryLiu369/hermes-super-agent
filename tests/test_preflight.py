@@ -175,6 +175,7 @@ def test_missing_yield_calls_reported(plugin, make_ctx, tmp_path, monkeypatch):
     _write_hermes_config(tmp_path, monkeypatch, {
         "delegation": {"gateway_mode": "background", "max_iterations": 90},
     })
+    monkeypatch.setitem(sys.modules, "tools.context", None)
     monkeypatch.setitem(sys.modules, "tools.interrupt", None)
     make_ctx()
     first = start_turn(plugin, turn="t1")

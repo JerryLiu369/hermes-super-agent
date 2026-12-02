@@ -117,7 +117,7 @@ the `hermes-agent` checkout.
   `send_message` and `todo` are not registered for the main agent. `tests/test_hermes_e2e.py` checks
   `secretary.RED_ALLOWED_TOOLS` against the live registry.
 - The `delegate_task` dispatch result has `subagent_ids` and `live_transcripts` (`tools/delegate_tool_dispatch.py`).
-  `action='steer'` takes `subagent_id` and `message` (`tools/delegate_tool.py`, `_LIVE_CONTROL_PARAMS`). Hermes does
+  `action='steer'` takes `subagent_id` and `message` (`tools/delegate_task_tool.py`, `tools/delegate_tool.py` on `>=0.22`, `_LIVE_CONTROL_PARAMS`). Hermes does
   not tell the main agent at turn start which background subagents are running; `action='list'` shows them on request.
 - `ctx.dispatch_tool(name, args, parent_agent=...)` (`hermes_cli/plugins_context.py`) calls `tools.registry.dispatch`
   directly, so no `pre_tool_call`, `post_tool_call` or `transform_tool_result` runs for it. A plugin tool that starts a
@@ -140,7 +140,7 @@ the `hermes-agent` checkout.
   `v0.23.1+canary.20261113`.
 - Subagents run with `skip_memory=True`, so `USER.md` and `MEMORY.md` reach them only through the handoff briefing.
   They cannot use `clarify`, `memory`, `send_message` or `cronjob_manage` (`DELEGATE_BLOCKED_TOOLS`,
-  `tools/delegate_tool_toolsets.py`; the tools are removed, not refused). Hermes cannot resume a finished subagent; a
+  `agent/subagents/toolsets.py`, `tools/delegate_tool_toolsets.py` on `>=0.22`; the tools are removed, not refused). Hermes cannot resume a finished subagent; a
   follow-up is a new subagent. Hermes has no channel for a subagent to ask the user or its parent anything, and the
   `delegate_task` description tells the parent "subagents cannot ask questions" (`tools/delegate_tool.py`), which
   is why the prompt section says a `needs_decision` report brings the question back.
@@ -211,8 +211,8 @@ the `hermes-agent` checkout.
   api_request_id, conversation_id` (`agent/inline_tool_executors.py::tool_hook_ids`); `next_call(args)` is
   single-use. It runs synchronously on the tool-worker thread and wraps the whole call, `pre_tool_call` included
   (`agent/tool_executor.py::_run_agent_tool_execution_middleware`). A foreground `env.execute` takes that same
-  thread's id as `watch_interrupt_tid` (`tools/environments/base.py`), and `_wait_for_process` takes a pending
-  `tools.interrupt.request_yield(tid)` through `yield_handler` (local backend only), returning
+  thread's id as `watch_interrupt_tid` (`terminal_backends/environment.py`, `tools/environments/base.py` on `>=0.22`), and `_wait_for_process` takes a pending
+  `tools.context.request_yield(tid)` (`tools.interrupt.request_yield(tid)` on `>=0.22`) through `yield_handler` (local backend only; 3 args `(proc, output_so_far, held_back)` on main, 2 args on `>=0.22`), returning
   `status: "yielded_to_background"` (`tools/terminal_tool.py`). Background detach relies on all of this. If another
   plugin's middleware runs `next_call` on a different thread (`agent/terminal_approval_batch.py::bind_prepared_dispatch`
   allows it), the ids differ and detach is a no-op for that call.

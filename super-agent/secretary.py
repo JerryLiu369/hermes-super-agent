@@ -301,17 +301,21 @@ _yield_warned = False
 
 
 def _yield_api() -> Optional[tuple]:
-    """Hermes' own yield calls (``tools.interrupt``). They are not on Hermes' published plugin API,
-    so a refactor may move them; then detach turns off, and says so once instead of silently."""
+    """Hermes' own yield calls (``tools.context`` on main, ``tools.interrupt`` on >=0.22). They are not on
+    Hermes' published plugin API, so a refactor may move them; then detach turns off, and says so once
+    instead of silently."""
     global _yield_warned
     try:
-        from tools.interrupt import consume_yield, request_yield
-    except ImportError as e:
-        if not _yield_warned:
-            _yield_warned = True
-            logger.warning("super-agent: background detach disabled; tools.interrupt.request_yield/consume_yield "
-                           "not importable: %s", e)
-        return None
+        from tools.context import consume_yield, request_yield
+    except ImportError:
+        try:
+            from tools.interrupt import consume_yield, request_yield
+        except ImportError as e:
+            if not _yield_warned:
+                _yield_warned = True
+                logger.warning("super-agent: background detach disabled; "
+                               "tools.context/tools.interrupt.request_yield/consume_yield not importable: %s", e)
+            return None
     return request_yield, consume_yield
 
 
